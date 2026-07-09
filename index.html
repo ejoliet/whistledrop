@@ -1,0 +1,758 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Whistle Drop</title>
+<script src="https://unpkg.com/peerjs@1.5.5/dist/peerjs.min.js"></script>
+<style>
+:root {
+  --bg:#080812;
+  --panel:#111827;
+  --panel2:#182033;
+  --text:#f7f7fb;
+  --muted:#a7b0c4;
+  --line:#2b344d;
+  --good:#43d17a;
+  --bad:#ff5c7a;
+  --hot:#ffd166;
+  --blue:#6ea8fe;
+}
+* { box-sizing:border-box; }
+body {
+  margin:0;
+  font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;
+  background:
+    radial-gradient(circle at 20% 10%, #26366b 0, transparent 32%),
+    radial-gradient(circle at 80% 0%, #482364 0, transparent 28%),
+    var(--bg);
+  color:var(--text);
+}
+main {
+  max-width:980px;
+  margin:0 auto;
+  padding:18px;
+}
+h1 {
+  font-size:34px;
+  line-height:1;
+  margin:16px 0 6px;
+}
+p { color:var(--muted); line-height:1.45; }
+.card {
+  background:rgba(17,24,39,.86);
+  border:1px solid var(--line);
+  border-radius:22px;
+  padding:16px;
+  margin:14px 0;
+  box-shadow:0 20px 60px rgba(0,0,0,.25);
+  backdrop-filter:blur(14px);
+}
+.row {
+  display:flex;
+  gap:10px;
+  flex-wrap:wrap;
+  align-items:center;
+}
+button, input {
+  border:1px solid var(--line);
+  border-radius:14px;
+  padding:12px 13px;
+  background:#0d1324;
+  color:var(--text);
+  font:inherit;
+}
+input[type=text], input[type=url] {
+  min-width:220px;
+  flex:1;
+}
+button {
+  cursor:pointer;
+  background:linear-gradient(180deg,#26395f,#172238);
+}
+button.primary {
+  border-color:#5174c9;
+  background:linear-gradient(180deg,#3466d8,#21418f);
+}
+button.good {
+  border-color:#3cc777;
+  background:linear-gradient(180deg,#2b9658,#1e5e39);
+}
+button.hot {
+  color:#1b1400;
+  border-color:#ffd166;
+  background:linear-gradient(180deg,#ffe08a,#f6b933);
+}
+button.bad {
+  border-color:#ff5c7a;
+  background:linear-gradient(180deg,#af2e47,#69202f);
+}
+button:disabled {
+  opacity:.45;
+  cursor:not-allowed;
+}
+.hidden { display:none !important; }
+.small { font-size:13px; color:var(--muted); }
+.status {
+  display:inline-flex;
+  align-items:center;
+  gap:8px;
+  border:1px solid var(--line);
+  background:#0c1222;
+  border-radius:999px;
+  padding:8px 11px;
+  color:var(--muted);
+  font-size:13px;
+}
+.dot {
+  width:9px;
+  height:9px;
+  border-radius:999px;
+  background:var(--bad);
+}
+.dot.on { background:var(--good); }
+.grid {
+  display:grid;
+  grid-template-columns:1fr;
+  gap:14px;
+}
+@media (min-width:820px) {
+  .grid { grid-template-columns:1.1fr .9fr; }
+}
+#log, #chat {
+  height:190px;
+  overflow:auto;
+  background:#070b16;
+  border:1px solid var(--line);
+  border-radius:16px;
+  padding:10px;
+  font-size:14px;
+}
+.msg {
+  border-bottom:1px solid rgba(255,255,255,.06);
+  padding:7px 0;
+}
+.msg:last-child { border-bottom:0; }
+.peer {
+  display:flex;
+  justify-content:space-between;
+  gap:10px;
+  border:1px solid var(--line);
+  border-radius:14px;
+  padding:10px;
+  margin:8px 0;
+  background:#0b1020;
+}
+.score {
+  font-variant-numeric:tabular-nums;
+  color:var(--hot);
+}
+canvas {
+  width:100%;
+  height:120px;
+  border:1px solid var(--line);
+  border-radius:16px;
+  background:#050812;
+}
+.share {
+  word-break:break-all;
+  user-select:all;
+}
+.badge {
+  display:inline-block;
+  border:1px solid var(--line);
+  border-radius:999px;
+  padding:5px 8px;
+  margin:2px;
+  color:var(--muted);
+  font-size:12px;
+}
+</style>
+</head>
+<body>
+<main>
+  <h1>Whistle Drop</h1>
+  <p>Host a room, load a song, turn its rough melody into a whistle clue, and let everyone guess over peer-to-peer DataChannels.</p>
+
+  <div class="card">
+    <div class="row">
+      <span class="status"><span id="netDot" class="dot"></span><span id="netText">Offline</span></span>
+      <input id="alias" type="text" placeholder="Your alias">
+      <button id="saveAlias">Save</button>
+    </div>
+  </div>
+
+  <div id="landing" class="card">
+    <h2>Start or join</h2>
+    <div class="row">
+      <button id="hostBtn" class="primary">Host room</button>
+      <input id="roomInput" type="text" placeholder="Room code">
+      <button id="joinBtn">Join room</button>
+    </div>
+    <p class="small">Rooms use PeerJS for signaling and WebRTC DataChannels for messages. No database, no account, no uploaded files.</p>
+  </div>
+
+  <div id="app" class="hidden">
+    <div class="grid">
+      <section class="card">
+        <h2 id="modeTitle">Room</h2>
+        <p id="roomLine" class="share small"></p>
+
+        <div id="hostPanel" class="hidden">
+          <h3>Host controls</h3>
+          <input id="answer" type="text" placeholder="Correct answer, e.g. Billie Jean">
+          <div class="row" style="margin-top:10px">
+            <input id="file" type="file" accept="audio/*,video/*">
+          </div>
+          <div class="row" style="margin-top:10px">
+            <input id="url" type="url" placeholder="Direct media URL, if CORS allows">
+            <button id="loadUrl">Load URL</button>
+          </div>
+          <p class="small">Best input: local MP3/WAV/M4A/OGG/WebM. YouTube URL is accepted as a reference only, not decoded in zero-backend mode.</p>
+
+          <div class="row">
+            <button id="analyzeBtn" class="hot" disabled>Make whistle clue</button>
+            <button id="playWhistleBtn" class="primary" disabled>Play whistle to room</button>
+            <button id="stopBtn" class="bad">Stop</button>
+            <button id="revealBtn" class="good">Reveal / score</button>
+          </div>
+
+          <div class="row">
+            <label class="small">Clip start <input id="clipStart" type="range" min="0" max="60" value="10"></label>
+            <label class="small">Seconds <input id="clipLen" type="range" min="8" max="45" value="20"></label>
+            <label class="small">Smooth <input id="smooth" type="range" min="1" max="9" value="5"></label>
+          </div>
+        </div>
+
+        <div id="peerPanel" class="hidden">
+          <h3>Player</h3>
+          <p id="nowPlaying">Waiting for the host.</p>
+          <div class="row">
+            <input id="guess" type="text" placeholder="Your guess">
+            <button id="sendGuess" class="primary">Send guess</button>
+            <button id="peerStop" class="bad">Stop audio</button>
+          </div>
+        </div>
+
+        <h3>Whistle contour</h3>
+        <canvas id="viz" width="800" height="180"></canvas>
+        <div id="badges">
+          <span class="badge">local-first</span>
+          <span class="badge">star topology</span>
+          <span class="badge">PeerJS</span>
+          <span class="badge">WebRTC DataChannel</span>
+          <span class="badge">WebAudio whistle synth</span>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2>Players</h2>
+        <div id="players"></div>
+
+        <h2>Room chat / guesses</h2>
+        <div id="chat"></div>
+        <div class="row" style="margin-top:10px">
+          <input id="chatInput" type="text" placeholder="Message">
+          <button id="chatSend">Send</button>
+        </div>
+
+        <h2>Log</h2>
+        <div id="log"></div>
+      </section>
+    </div>
+  </div>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+
+let peer;
+let isHost = false;
+let roomId = "";
+let hostConn = null;
+let conns = new Map();
+let players = new Map();
+let audioCtx = null;
+let decodedBuffer = null;
+let whistleContour = [];
+let stopNodes = [];
+let currentSourceLabel = "";
+let localAlias = localStorage.getItem("wd.alias") || "guest-" + Math.floor(Math.random() * 900 + 100);
+let scoreKey = "wd.scores";
+let scores = JSON.parse(localStorage.getItem(scoreKey) || "{}");
+
+$("alias").value = localAlias;
+
+function log(s) {
+  const div = document.createElement("div");
+  div.className = "msg";
+  div.textContent = "[" + new Date().toLocaleTimeString() + "] " + s;
+  $("log").prepend(div);
+}
+
+function chat(name, text) {
+  const div = document.createElement("div");
+  div.className = "msg";
+  div.innerHTML = "<b></b>: <span></span>";
+  div.querySelector("b").textContent = name;
+  div.querySelector("span").textContent = text;
+  $("chat").prepend(div);
+}
+
+function setNet(on, text) {
+  $("netDot").classList.toggle("on", !!on);
+  $("netText").textContent = text;
+}
+
+function rid() {
+  return "wd-" + Math.random().toString(36).slice(2, 8);
+}
+
+function ensureAudio() {
+  if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  return audioCtx;
+}
+
+function saveScores() {
+  localStorage.setItem(scoreKey, JSON.stringify(scores));
+}
+
+function renderPlayers() {
+  const wrap = $("players");
+  wrap.innerHTML = "";
+
+  const all = new Map(players);
+  all.set(peer?.id || "me", { alias: localAlias, id: peer?.id || "me" });
+
+  [...all.entries()].forEach(([id, p]) => {
+    const alias = p.alias || id;
+    const row = document.createElement("div");
+    row.className = "peer";
+    row.innerHTML = "<span></span><span class='score'></span>";
+    row.querySelector("span").textContent = alias + (id === peer?.id ? " (you)" : "");
+    row.querySelector(".score").textContent = (scores[alias] || 0) + " pts";
+    wrap.appendChild(row);
+  });
+}
+
+function broadcast(msg) {
+  conns.forEach(conn => {
+    if (conn.open) conn.send(msg);
+  });
+}
+
+function sendHost(msg) {
+  if (hostConn && hostConn.open) hostConn.send(msg);
+}
+
+function wireConn(conn) {
+  conn.on("open", () => {
+    log("Connected: " + conn.peer);
+
+    if (isHost) {
+      const meta = conn.metadata || {};
+      players.set(conn.peer, { id: conn.peer, alias: meta.alias || conn.peer });
+      conns.set(conn.peer, conn);
+      conn.send({ type:"welcome", roomId, hostAlias:localAlias, scores });
+      broadcast({ type:"players", players:[...players.values()], scores });
+      renderPlayers();
+    }
+  });
+
+  conn.on("data", msg => handleMsg(msg, conn));
+
+  conn.on("close", () => {
+    log("Closed: " + conn.peer);
+    conns.delete(conn.peer);
+    players.delete(conn.peer);
+    if (isHost) broadcast({ type:"players", players:[...players.values()], scores });
+    renderPlayers();
+  });
+
+  conn.on("error", err => log("Connection error: " + err));
+}
+
+function handleMsg(msg, conn) {
+  if (!msg || !msg.type) return;
+
+  if (msg.type === "welcome") {
+    scores = msg.scores || scores;
+    renderPlayers();
+    chat("room", "Connected to host.");
+  }
+
+  if (msg.type === "players") {
+    players = new Map((msg.players || []).map(p => [p.id, p]));
+    scores = msg.scores || scores;
+    renderPlayers();
+  }
+
+  if (msg.type === "chat") {
+    chat(msg.alias || "peer", msg.text || "");
+  }
+
+  if (msg.type === "guess") {
+    chat(msg.alias || "peer", "guess: " + (msg.text || ""));
+    if (isHost) {
+      const answer = $("answer").value.trim().toLowerCase();
+      const guess = (msg.text || "").trim().toLowerCase();
+      if (answer && guess && (answer.includes(guess) || guess.includes(answer))) {
+        const alias = msg.alias || "peer";
+        scores[alias] = (scores[alias] || 0) + 1;
+        saveScores();
+        broadcast({ type:"chat", alias:"host", text: alias + " scored. Answer: " + $("answer").value });
+        broadcast({ type:"players", players:[...players.values()], scores });
+        renderPlayers();
+      }
+    }
+  }
+
+  if (msg.type === "whistle") {
+    whistleContour = msg.contour || [];
+    currentSourceLabel = msg.label || "whistle clue";
+    $("nowPlaying").textContent = "Whistle clue received: " + currentSourceLabel;
+    drawContour(whistleContour);
+    playWhistle(whistleContour);
+  }
+
+  if (msg.type === "stop") {
+    stopAudio();
+  }
+
+  if (msg.type === "reveal") {
+    chat("host", "Answer: " + (msg.answer || "(not set)"));
+    scores = msg.scores || scores;
+    renderPlayers();
+  }
+}
+
+$("saveAlias").onclick = () => {
+  localAlias = $("alias").value.trim() || localAlias;
+  localStorage.setItem("wd.alias", localAlias);
+  renderPlayers();
+};
+
+$("hostBtn").onclick = async () => {
+  isHost = true;
+  roomId = rid();
+  peer = new Peer(roomId, {
+    debug: 1
+  });
+
+  peer.on("open", id => {
+    setNet(true, "Hosting " + id);
+    $("landing").classList.add("hidden");
+    $("app").classList.remove("hidden");
+    $("hostPanel").classList.remove("hidden");
+    $("modeTitle").textContent = "Host room";
+    const url = location.origin + location.pathname + "#join=" + encodeURIComponent(id);
+    $("roomLine").textContent = "Share: " + url;
+    history.replaceState(null, "", "#host=" + encodeURIComponent(id));
+    renderPlayers();
+  });
+
+  peer.on("connection", conn => wireConn(conn));
+  peer.on("error", err => log("Peer error: " + err));
+};
+
+$("joinBtn").onclick = () => joinRoom($("roomInput").value.trim());
+
+async function joinRoom(id) {
+  if (!id) return;
+  isHost = false;
+  roomId = id;
+  peer = new Peer(undefined, { debug: 1 });
+
+  peer.on("open", myId => {
+    setNet(true, "Player " + myId);
+    hostConn = peer.connect(roomId, {
+      label: "whistle-drop",
+      metadata: { alias: localAlias },
+      serialization: "json"
+    });
+    wireConn(hostConn);
+
+    $("landing").classList.add("hidden");
+    $("app").classList.remove("hidden");
+    $("peerPanel").classList.remove("hidden");
+    $("modeTitle").textContent = "Player room";
+    $("roomLine").textContent = "Connected to room: " + roomId;
+    renderPlayers();
+  });
+
+  peer.on("error", err => log("Peer error: " + err));
+}
+
+const joinFromHash = location.hash.match(/join=([^&]+)/);
+if (joinFromHash) {
+  $("roomInput").value = decodeURIComponent(joinFromHash[1]);
+}
+
+$("file").onchange = async e => {
+  const file = e.target.files[0];
+  if (!file) return;
+  currentSourceLabel = file.name;
+  const ab = await file.arrayBuffer();
+  await decodeAudio(ab);
+  $("analyzeBtn").disabled = false;
+  log("Loaded local file: " + file.name);
+};
+
+$("loadUrl").onclick = async () => {
+  const url = $("url").value.trim();
+  if (!url) return;
+
+  if (/youtube\.com|youtu\.be/i.test(url)) {
+    currentSourceLabel = "YouTube reference";
+    log("YouTube links cannot be decoded in zero-backend mode. Ask host to upload the audio file.");
+    return;
+  }
+
+  try {
+    const res = await fetch(url, { mode:"cors" });
+    if (!res.ok) throw new Error(res.status + " " + res.statusText);
+    const ab = await res.arrayBuffer();
+    currentSourceLabel = url.split("/").pop() || "remote media";
+    await decodeAudio(ab);
+    $("analyzeBtn").disabled = false;
+    log("Loaded URL media.");
+  } catch (err) {
+    log("URL load failed. Likely CORS or unsupported media: " + err.message);
+  }
+};
+
+async function decodeAudio(arrayBuffer) {
+  const ctx = ensureAudio();
+  decodedBuffer = await ctx.decodeAudioData(arrayBuffer.slice(0));
+}
+
+$("analyzeBtn").onclick = async () => {
+  if (!decodedBuffer) return;
+  whistleContour = extractContour(decodedBuffer, {
+    start: Number($("clipStart").value),
+    length: Number($("clipLen").value),
+    smooth: Number($("smooth").value)
+  });
+  drawContour(whistleContour);
+  $("playWhistleBtn").disabled = whistleContour.length === 0;
+  log("Whistle contour ready: " + whistleContour.length + " frames.");
+};
+
+$("playWhistleBtn").onclick = () => {
+  if (!whistleContour.length) return;
+  broadcast({ type:"whistle", contour:whistleContour, label:currentSourceLabel });
+  playWhistle(whistleContour);
+};
+
+$("stopBtn").onclick = () => {
+  stopAudio();
+  broadcast({ type:"stop" });
+};
+
+$("peerStop").onclick = stopAudio;
+
+$("revealBtn").onclick = () => {
+  const answer = $("answer").value.trim() || "(not set)";
+  broadcast({ type:"reveal", answer, scores });
+  chat("host", "Answer: " + answer);
+};
+
+$("sendGuess").onclick = () => {
+  const text = $("guess").value.trim();
+  if (!text) return;
+  sendHost({ type:"guess", alias:localAlias, text });
+  chat(localAlias, "guess: " + text);
+  $("guess").value = "";
+};
+
+$("chatSend").onclick = () => {
+  const text = $("chatInput").value.trim();
+  if (!text) return;
+  const msg = { type:"chat", alias:localAlias, text };
+  if (isHost) broadcast(msg);
+  else sendHost(msg);
+  chat(localAlias, text);
+  $("chatInput").value = "";
+};
+
+function extractContour(buffer, opts) {
+  const sr = buffer.sampleRate;
+  const ch0 = buffer.getChannelData(0);
+  const start = Math.min(Math.max(0, opts.start || 0), buffer.duration - 1);
+  const len = Math.min(opts.length || 20, buffer.duration - start);
+  const from = Math.floor(start * sr);
+  const to = Math.floor((start + len) * sr);
+
+  const frame = 2048;
+  const hop = 1024;
+  const minFreq = 220;
+  const maxFreq = 1800;
+  const minLag = Math.floor(sr / maxFreq);
+  const maxLag = Math.floor(sr / minFreq);
+
+  const contour = [];
+
+  for (let i = from; i + frame < to; i += hop) {
+    let rms = 0;
+    for (let j = 0; j < frame; j++) {
+      const v = ch0[i + j] || 0;
+      rms += v * v;
+    }
+    rms = Math.sqrt(rms / frame);
+    if (rms < 0.015) {
+      contour.push({ t:(i - from) / sr, f:0, a:0 });
+      continue;
+    }
+
+    let bestLag = 0;
+    let best = -1;
+
+    for (let lag = minLag; lag <= maxLag; lag++) {
+      let sum = 0;
+      for (let j = 0; j < frame - lag; j++) {
+        sum += ch0[i + j] * ch0[i + j + lag];
+      }
+      if (sum > best) {
+        best = sum;
+        bestLag = lag;
+      }
+    }
+
+    let f = bestLag ? sr / bestLag : 0;
+
+    if (f < minFreq || f > maxFreq) f = 0;
+
+    contour.push({
+      t:(i - from) / sr,
+      f:Math.round(f),
+      a:Math.min(1, rms * 8)
+    });
+  }
+
+  return smoothContour(contour, opts.smooth || 5)
+    .filter((p, idx) => idx % 2 === 0);
+}
+
+function smoothContour(contour, radius) {
+  return contour.map((p, i) => {
+    if (!p.f) return p;
+    let vals = [];
+    for (let k = -radius; k <= radius; k++) {
+      const q = contour[i + k];
+      if (q && q.f) vals.push(q.f);
+    }
+    if (!vals.length) return p;
+    vals.sort((a,b) => a-b);
+    return { ...p, f: vals[Math.floor(vals.length / 2)] };
+  });
+}
+
+function playWhistle(contour) {
+  if (!contour.length) return;
+  const ctx = ensureAudio();
+  ctx.resume();
+  stopAudio();
+
+  const master = ctx.createGain();
+  master.gain.value = 0.18;
+  master.connect(ctx.destination);
+  stopNodes.push(master);
+
+  const startAt = ctx.currentTime + 0.08;
+
+  for (let i = 0; i < contour.length; i++) {
+    const p = contour[i];
+    const n = contour[i + 1];
+    if (!p.f) continue;
+
+    const dur = Math.max(0.05, ((n ? n.t : p.t + 0.12) - p.t));
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    const breath = ctx.createBufferSource();
+    const breathGain = ctx.createGain();
+
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(p.f, startAt + p.t);
+    osc.frequency.linearRampToValueAtTime(p.f * 1.006, startAt + p.t + dur * 0.5);
+    osc.frequency.linearRampToValueAtTime(p.f, startAt + p.t + dur);
+
+    gain.gain.setValueAtTime(0.0001, startAt + p.t);
+    gain.gain.exponentialRampToValueAtTime(Math.max(0.02, p.a * 0.22), startAt + p.t + 0.025);
+    gain.gain.exponentialRampToValueAtTime(0.0001, startAt + p.t + dur);
+
+    osc.connect(gain);
+    gain.connect(master);
+    osc.start(startAt + p.t);
+    osc.stop(startAt + p.t + dur + 0.03);
+
+    const noise = ctx.createBuffer(1, Math.floor(ctx.sampleRate * dur), ctx.sampleRate);
+    const data = noise.getChannelData(0);
+    for (let k = 0; k < data.length; k++) data[k] = (Math.random() * 2 - 1) * 0.12;
+    breath.buffer = noise;
+    breathGain.gain.value = 0.018;
+    breath.connect(breathGain);
+    breathGain.connect(master);
+    breath.start(startAt + p.t);
+    breath.stop(startAt + p.t + dur);
+
+    stopNodes.push(osc, gain, breath, breathGain);
+  }
+}
+
+function stopAudio() {
+  for (const n of stopNodes) {
+    try {
+      if (n.stop) n.stop();
+      if (n.disconnect) n.disconnect();
+    } catch {}
+  }
+  stopNodes = [];
+}
+
+function drawContour(contour) {
+  const c = $("viz");
+  const g = c.getContext("2d");
+  g.clearRect(0,0,c.width,c.height);
+
+  g.fillStyle = "#050812";
+  g.fillRect(0,0,c.width,c.height);
+
+  g.strokeStyle = "rgba(255,255,255,.12)";
+  g.lineWidth = 1;
+  for (let y = 30; y < c.height; y += 30) {
+    g.beginPath();
+    g.moveTo(0,y);
+    g.lineTo(c.width,y);
+    g.stroke();
+  }
+
+  if (!contour.length) return;
+
+  const maxT = contour[contour.length - 1].t || 1;
+  const minF = 220;
+  const maxF = 1800;
+
+  g.strokeStyle = "#ffd166";
+  g.lineWidth = 3;
+  g.beginPath();
+  let started = false;
+
+  for (const p of contour) {
+    if (!p.f) {
+      started = false;
+      continue;
+    }
+    const x = p.t / maxT * c.width;
+    const y = c.height - ((p.f - minF) / (maxF - minF)) * c.height;
+    if (!started) {
+      g.moveTo(x,y);
+      started = true;
+    } else {
+      g.lineTo(x,y);
+    }
+  }
+  g.stroke();
+}
+</script>
+</body>
+</html>
